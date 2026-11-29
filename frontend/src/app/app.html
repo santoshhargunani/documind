@@ -55,36 +55,43 @@
         <span class="secure-label"><span aria-hidden="true">⌑</span> Bearer auth</span>
       </div>
 
-      <form class="dev-token-form" (ngSubmit)="generateDevToken()">
-        <div class="dev-token-copy">
-          <strong>Local demo token</strong>
-          <span>For development only. Never enable this endpoint in a deployed API.</span>
-        </div>
-        <div class="dev-token-controls">
-          <label class="sr-only" for="tenant-id">Tenant ID</label>
-          <input
-            id="tenant-id"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="Tenant ID"
-            [ngModel]="tenantId()"
-            (ngModelChange)="tenantId.set($event)"
-            name="tenantId"
-            required
-          />
-          <button type="submit" [disabled]="isGeneratingToken() || !tenantId().trim()">
-            {{ isGeneratingToken() ? 'Creating…' : 'Generate token' }}
-          </button>
-        </div>
-        @if (tokenMessage()) {
-          <p class="token-feedback" [class.error]="tokenError()" [attr.role]="tokenError() ? 'alert' : 'status'">
-            {{ tokenMessage() }}
-          </p>
-        }
-      </form>
+      @if (isLocalDevelopment) {
+        <form class="dev-token-form" (ngSubmit)="generateDevToken()">
+          <div class="dev-token-copy">
+            <strong>Local demo token</strong>
+            <span>For development only. Never enable this endpoint in a deployed API.</span>
+          </div>
+          <div class="dev-token-controls">
+            <label class="sr-only" for="tenant-id">Tenant ID</label>
+            <input
+              id="tenant-id"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Tenant ID"
+              [ngModel]="tenantId()"
+              (ngModelChange)="tenantId.set($event)"
+              name="tenantId"
+              required
+            />
+            <button type="submit" [disabled]="isGeneratingToken() || !tenantId().trim()">
+              {{ isGeneratingToken() ? 'Creating…' : 'Generate token' }}
+            </button>
+          </div>
+          @if (tokenMessage()) {
+            <p class="token-feedback" [class.error]="tokenError()" [attr.role]="tokenError() ? 'alert' : 'status'">
+              {{ tokenMessage() }}
+            </p>
+          }
+        </form>
+      }
 
       <form class="request-form" (ngSubmit)="submitQuestion()">
+        @if (!isLocalDevelopment) {
+          <p class="field-hint" role="note">
+            Public HTTP demo only. Do not enter real access tokens or sensitive questions.
+          </p>
+        }
         <label for="access-token">Access token</label>
         <div class="input-wrap token-wrap">
           <span class="input-icon" aria-hidden="true">⌑</span>

@@ -171,7 +171,8 @@ uvicorn documind.api:app --reload --host 127.0.0.1 --port 8001
 ```
 
 The `/dev/token` helper is disabled unless this flag is set, and only accepts
-loopback requests. **Never enable it in a deployed API.**
+loopback requests. **Never enable it in a deployed API.** The token form is
+hidden in production builds.
 
 In another terminal, start the frontend:
 
@@ -186,6 +187,17 @@ playground token. The token is kept in page memory only. To proxy to a different
 FastAPI host, update the target in `frontend/proxy.conf.json`. The playground
 currently supports health checks and question answering; document upload is not
 exposed by this API.
+
+The production frontend image and `LoadBalancer` Service are defined in
+`infra/k8s/frontend.yaml`. Nginx forwards `/api/*` to the in-cluster
+`documind-api` Service. This is a public HTTP demo only: do not enter real
+access tokens or sensitive questions. For local access, run:
+
+```powershell
+kubectl port-forward service/documind-frontend 8080:80 -n default
+```
+
+Then open `http://127.0.0.1:8080`.
 
 The event-driven worker embeds at most 10 chunks per minute and commits each
 10-chunk batch to the database. A document remains `processing` until every

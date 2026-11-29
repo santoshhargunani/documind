@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, OnInit, inject, signal } from '@angular/core';
+import { Component, OnInit, inject, isDevMode, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
 import { ApiService, AskResponse } from './api.service';
@@ -15,6 +15,7 @@ type HealthStatus = 'checking' | 'online' | 'offline';
 export class App implements OnInit {
   private readonly api = inject(ApiService);
 
+  protected readonly isLocalDevelopment = isDevMode();
   protected readonly token = signal('');
   protected readonly tenantId = signal('acme');
   protected readonly tokenMessage = signal('');
@@ -95,7 +96,7 @@ export class App implements OnInit {
         return detail;
       }
       if (error.status === 0) {
-        return 'Could not reach the API. Check that FastAPI is running on port 8000.';
+        return 'Could not reach the API. Check that the API service is available.';
       }
       return `The API request failed (${error.status}). Check the token and try again.`;
     }
