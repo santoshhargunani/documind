@@ -56,4 +56,42 @@ describe('App', () => {
       tenant_id: 'acme',
     });
   });
+
+  it('uploads a PDF with the bearer token and filename', () => {
+    const api = TestBed.inject(ApiService);
+    const file = new File(['%PDF-1.7'], 'strategies.pdf', { type: 'application/pdf' });
+    api.uploadDocument(file, 'test-jwt').subscribe();
+
+    const request = http.expectOne(
+      (candidate) =>
+        candidate.url === '/api/documents/upload' &&
+        candidate.params.get('filename') === 'strategies.pdf',
+    );
+    expect(request.request.method).toBe('POST');
+    expect(request.request.body).toBe(file);
+    expect(request.request.headers.get('Authorization')).toBe('Bearer test-jwt');
+    request.flush({
+      status: 'uploaded',
+      filename: 'strategies.pdf',
+      tenant_id: 'acme',
+      gcs_uri: 'gs://raw-docs/acme/123/strategies.pdf',
+      size_bytes: 8,
+    });
+  });
+
+  it('opens the document upload screen', () => {
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    http.expectOne('/api/health').flush({ status: 'ok' });
+
+    const uploadTab = Array.from(
+      fixture.nativeElement.querySelectorAll('[role="tab"]') as NodeListOf<HTMLButtonElement>,
+    ).find((button) => button.textContent?.includes('Upload PDF'));
+    uploadTab?.click();
+    fixture.detectChanges();
+
+    expect(fixture.nativeElement.querySelector('#upload-title')?.textContent).toContain(
+      'Upload a PDF',
+    );
+  });
 });

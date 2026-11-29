@@ -66,6 +66,12 @@ module "workload_identity" {
   project_id = var.project_id
 }
 
+resource "google_storage_bucket_iam_member" "api_document_uploader" {
+  bucket = module.ingestion.bucket_name
+  role   = "roles/storage.objectCreator"
+  member = "serviceAccount:${module.workload_identity.gsa_email}"
+}
+
 module "gke" {
   source = "../../modules/gke"
 

@@ -15,7 +15,7 @@ spec:
     spec:
       containers:
         - name: documind-frontend
-          image: us-central1-docker.pkg.dev/project-672c834c-460a-4d65-a9b/documind/documind-frontend:dev-20261128-205613
+          image: us-central1-docker.pkg.dev/project-672c834c-460a-4d65-a9b/documind/documind-frontend:upload-20261129-0910
           ports:
             - name: http
               containerPort: 8080

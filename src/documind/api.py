@@ -16,8 +16,11 @@ Run with:  uvicorn documind.api:app --reload
 # --- IMPORTS ---
 
 import os
+from functools import lru_cache
 from ipaddress import ip_address
-from typing import Annotated
+from pathlib import PurePosixPath
+from tempfile import SpooledTemporaryFile
+from typing import Annotated, BinaryIO, Literal
 
 import structlog
 
@@ -27,7 +30,9 @@ import structlog
 # stdio transport uses stdout for its JSON-RPC protocol messages.
 # FastAPI/uvicorn communicates over HTTP, not stdio, so stdout is
 # safe for logging in this file.
-from fastapi import Depends, FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
+from google.api_core import exceptions as gexc
+from google.cloud import storage
 
 # FastAPI: the web framework itself — the `app` object below is an
 # instance of this.
@@ -59,6 +64,7 @@ from documind.auth import (
     get_tenant_context,
     is_valid_tenant_id,
 )
+from documind.config import get_settings
 
 # The compiled LangGraph StateGraph from Step 5.6 — the exact same
 # object mcp_server.py uses. One graph, two thin interfaces.
@@ -71,6 +77,7 @@ logger = structlog.get_logger()
 
 
 # --- API REQUEST/RESPONSE MODELS ---
+
 
 class AskRequest(BaseModel):
     """The expected shape of a POST /ask request body."""
@@ -109,6 +116,40 @@ class DevTokenResponse(BaseModel):
     tenant_id: str
 
 
+class DocumentUploadResponse(BaseModel):
+    """Confirmation that a document was stored in the tenant's raw-docs bucket."""
+
+    status: Literal["uploaded"]
+    filename: str
+    tenant_id: str
+    gcs_uri: str
+    size_bytes: int
+
+
+@lru_cache
+def _storage_client() -> storage.Client:
+    """Reuse the application-default-credentials GCS client."""
+    return storage.Client()
+
+
+def _upload_to_bucket(
+    file_obj: BinaryIO,
+    *,
+    bucket_name: str,
+    object_name: str,
+    size_bytes: int,
+) -> None:
+    """Upload a validated PDF using the API pod's workload identity."""
+    blob = _storage_client().bucket(bucket_name).blob(object_name)
+    blob.upload_from_file(
+        file_obj,
+        rewind=True,
+        size=size_bytes,
+        content_type="application/pdf",
+        if_generation_match=0,
+    )
+
+
 # --- FASTAPI APP INSTANCE ---
 
 app = FastAPI(
@@ -132,6 +173,7 @@ _graph = build_graph()
 
 
 # --- HEALTH CHECK ENDPOINT ---
+
 
 @app.get("/health")
 def health_check() -> dict:
@@ -195,7 +237,95 @@ def create_dev_token(token_request: DevTokenRequest, request: Request) -> DevTok
     )
 
 
+@app.post(
+    "/documents/upload",
+    response_model=DocumentUploadResponse,
+    status_code=status.HTTP_201_CREATED,
+    description="Upload a PDF to the authenticated tenant's raw-docs folder.",
+)
+async def upload_document(
+    request: Request,
+    filename: Annotated[str, Query(min_length=1, max_length=255)],
+    tenant: Annotated[TenantContext, Depends(get_tenant_context)],
+) -> DocumentUploadResponse:
+    """Stream a tenant-scoped PDF to GCS; the bucket event triggers ingestion."""
+    settings = get_settings()
+    max_bytes = settings.ingest_max_pdf_mb * 1024 * 1024
+    safe_filename = PurePosixPath(filename.replace("\\", "/")).name
+    if safe_filename in {"", ".", ".."} or not safe_filename.lower().endswith(".pdf"):
+        raise HTTPException(status_code=422, detail="Only PDF files are accepted")
+    if len(safe_filename.encode("utf-8")) > 255:
+        raise HTTPException(status_code=422, detail="Filename is too long")
+
+    content_length = request.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_size = int(content_length)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail="Invalid Content-Length") from exc
+        if declared_size > max_bytes:
+            raise HTTPException(status_code=413, detail="PDF exceeds the configured size limit")
+
+    with SpooledTemporaryFile(max_size=1024 * 1024, mode="w+b") as file_obj:
+        size_bytes = 0
+        async for chunk in request.stream():
+            size_bytes += len(chunk)
+            if size_bytes > max_bytes:
+                raise HTTPException(status_code=413, detail="PDF exceeds the configured size limit")
+            file_obj.write(chunk)
+
+        if size_bytes == 0:
+            raise HTTPException(status_code=422, detail="The uploaded file is empty")
+
+        file_obj.seek(0)
+        if b"%PDF-" not in file_obj.read(1024):
+            raise HTTPException(status_code=422, detail="The uploaded file is not a valid PDF")
+        file_obj.seek(0)
+
+        object_name = f"{tenant.tenant_id}/{safe_filename}"
+        gcs_uri = f"gs://{settings.raw_docs_bucket}/{object_name}"
+        try:
+            await run_in_threadpool(
+                _upload_to_bucket,
+                file_obj,
+                bucket_name=settings.raw_docs_bucket,
+                object_name=object_name,
+                size_bytes=size_bytes,
+            )
+        except gexc.PreconditionFailed as exc:
+            raise HTTPException(
+                status_code=409,
+                detail="A file with this name already exists in your tenant folder",
+            ) from exc
+        except gexc.GoogleAPIError as exc:
+            logger.error(
+                "document_upload_failed",
+                tenant_id=tenant.tenant_id,
+                gcs_uri=gcs_uri,
+                error=str(exc),
+            )
+            raise HTTPException(
+                status_code=503,
+                detail="Could not upload the document to storage",
+            ) from exc
+
+    logger.info(
+        "document_uploaded",
+        tenant_id=tenant.tenant_id,
+        gcs_uri=gcs_uri,
+        size_bytes=size_bytes,
+    )
+    return DocumentUploadResponse(
+        status="uploaded",
+        filename=safe_filename,
+        tenant_id=tenant.tenant_id,
+        gcs_uri=gcs_uri,
+        size_bytes=size_bytes,
+    )
+
+
 # --- MAIN ENDPOINT ---
+
 
 @app.post("/ask", response_model=AskResponse)
 async def ask_question(

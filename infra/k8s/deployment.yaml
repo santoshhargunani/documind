@@ -43,7 +43,7 @@ spec:
 
       containers:
         - name: documind-api
-          image: us-central1-docker.pkg.dev/project-672c834c-460a-4d65-a9b/documind/documind-api:70e8187ac0a361f47f0981b1c943af5d6edb1337
+          image: us-central1-docker.pkg.dev/project-672c834c-460a-4d65-a9b/documind/documind-api:tenant-folder-20261129-0926
           # Pin the deployed image to the source commit.
           # GKE pulls from here directly — no local image reuse, this
           # is a genuinely separate pull over the network, which is

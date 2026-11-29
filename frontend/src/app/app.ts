@@ -2,9 +2,10 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Component, OnInit, inject, isDevMode, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { finalize } from 'rxjs';
-import { ApiService, AskResponse } from './api.service';
+import { ApiService, AskResponse, DocumentUploadResponse } from './api.service';
 
 type HealthStatus = 'checking' | 'online' | 'offline';
+type PlaygroundScreen = 'ask' | 'upload';
 
 @Component({
   imports: [FormsModule],
@@ -16,6 +17,7 @@ export class App implements OnInit {
   private readonly api = inject(ApiService);
 
   protected readonly isLocalDevelopment = isDevMode();
+  protected readonly activeScreen = signal<PlaygroundScreen>('ask');
   protected readonly token = signal('');
   protected readonly tenantId = signal('acme');
   protected readonly tokenMessage = signal('');
@@ -26,6 +28,11 @@ export class App implements OnInit {
   protected readonly errorMessage = signal('');
   protected readonly healthStatus = signal<HealthStatus>('checking');
   protected readonly isAsking = signal(false);
+  protected readonly selectedFile = signal<File | null>(null);
+  protected readonly uploadResult = signal<DocumentUploadResponse | null>(null);
+  protected readonly uploadMessage = signal('');
+  protected readonly uploadError = signal(false);
+  protected readonly isUploading = signal(false);
 
   ngOnInit(): void {
     this.checkHealth();
@@ -89,6 +96,52 @@ export class App implements OnInit {
       });
   }
 
+  protected selectFile(event: Event): void {
+    const target = event.target;
+    if (!(target instanceof HTMLInputElement)) {
+      return;
+    }
+
+    this.selectedFile.set(target.files?.[0] ?? null);
+    this.uploadResult.set(null);
+    this.uploadMessage.set('');
+    this.uploadError.set(false);
+  }
+
+  protected uploadDocument(): void {
+    const file = this.selectedFile();
+    const token = this.token().trim();
+    if (!file || !token || this.isUploading()) {
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.pdf')) {
+      this.uploadError.set(true);
+      this.uploadMessage.set('Choose a PDF file to upload.');
+      return;
+    }
+
+    this.uploadMessage.set('');
+    this.uploadResult.set(null);
+    this.uploadError.set(false);
+    this.isUploading.set(true);
+
+    this.api
+      .uploadDocument(file, token)
+      .pipe(finalize(() => this.isUploading.set(false)))
+      .subscribe({
+        next: (result) => {
+          this.uploadResult.set(result);
+          this.uploadMessage.set(
+            `${result.filename} uploaded successfully. Document processing will start automatically.`,
+          );
+        },
+        error: (error: unknown) => {
+          this.uploadError.set(true);
+          this.uploadMessage.set(this.describeUploadError(error));
+        },
+      });
+  }
+
   private describeError(error: unknown): string {
     if (error instanceof HttpErrorResponse) {
       const detail = error.error?.detail;
@@ -101,6 +154,26 @@ export class App implements OnInit {
       return `The API request failed (${error.status}). Check the token and try again.`;
     }
     return 'An unexpected error occurred while calling the API.';
+  }
+
+  private describeUploadError(error: unknown): string {
+    if (error instanceof HttpErrorResponse) {
+      if (error.status === 0) {
+        return 'The upload status could not be confirmed. Check the bucket before retrying.';
+      }
+      if (error.status === 401) {
+        return 'The access token is missing, invalid, or expired.';
+      }
+      if (error.status === 413) {
+        return 'The PDF is larger than the configured upload limit.';
+      }
+      const detail = error.error?.detail;
+      if (typeof detail === 'string') {
+        return detail;
+      }
+      return `The upload failed (HTTP ${error.status}).`;
+    }
+    return 'An unexpected error occurred while uploading the document.';
   }
 
   private describeTokenError(error: unknown): string {

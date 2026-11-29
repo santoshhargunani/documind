@@ -46,7 +46,30 @@
       </a>
     </section>
 
-    <section class="console" aria-labelledby="request-title">
+    <div class="console-pane">
+      <nav class="screen-tabs" role="tablist" aria-label="Playground screens">
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="activeScreen() === 'ask'"
+          aria-controls="ask-panel"
+          (click)="activeScreen.set('ask')"
+        >
+          Ask
+        </button>
+        <button
+          type="button"
+          role="tab"
+          [attr.aria-selected]="activeScreen() === 'upload'"
+          aria-controls="upload-panel"
+          (click)="activeScreen.set('upload')"
+        >
+          Upload PDF
+        </button>
+      </nav>
+
+      @if (activeScreen() === 'ask') {
+      <section class="console" id="ask-panel" role="tabpanel" aria-labelledby="request-title">
       <div class="console-heading">
         <div>
           <div class="section-kicker">REQUEST</div>
@@ -162,7 +185,87 @@
           <span>Ask about information in your ingested documents.</span>
         </div>
       }
-    </section>
+      </section>
+      } @else {
+      <section class="console" id="upload-panel" role="tabpanel" aria-labelledby="upload-title">
+        <div class="console-heading">
+          <div>
+            <div class="section-kicker">DOCUMENT INGESTION</div>
+            <h2 id="upload-title">Upload a PDF</h2>
+          </div>
+          <span class="secure-label">PDF · up to 50 MB</span>
+        </div>
+
+        @if (!isLocalDevelopment) {
+          <p class="field-hint upload-warning" role="note">
+            This demo uses public HTTP. Do not upload sensitive documents or use real access tokens.
+          </p>
+        }
+
+        <form class="request-form upload-form" (ngSubmit)="uploadDocument()">
+          <label for="access-token">Access token</label>
+          <div class="input-wrap token-wrap">
+            <span class="input-icon" aria-hidden="true">⌑</span>
+            <input
+              id="access-token"
+              type="password"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="Paste a valid DocuMind JWT"
+              [ngModel]="token()"
+              (ngModelChange)="token.set($event)"
+              name="uploadToken"
+              required
+            />
+          </div>
+          <p class="field-hint">The token stays in this page's memory and is cleared when you leave.</p>
+
+          <label for="document-file">PDF document</label>
+          <input
+            id="document-file"
+            class="file-picker"
+            type="file"
+            accept=".pdf,application/pdf"
+            (change)="selectFile($event)"
+          />
+          @if (selectedFile(); as file) {
+            <p class="selected-file">{{ file.name }} · {{ (file.size / 1048576).toFixed(2) }} MB</p>
+          }
+          <p class="field-hint">
+            The document is stored under your token's tenant and automatically queued for processing.
+            Upload success confirms the bucket write; processing may take longer.
+          </p>
+
+          @if (uploadMessage()) {
+            <p
+              class="upload-feedback"
+              [class.error]="uploadError()"
+              [class.success]="!uploadError()"
+              [attr.role]="uploadError() ? 'alert' : 'status'"
+            >
+              {{ uploadMessage() }}
+            </p>
+          }
+          @if (uploadResult(); as result) {
+            <p class="upload-location">Stored at {{ result.gcs_uri }}</p>
+          }
+
+          <button
+            class="submit-button"
+            type="submit"
+            [disabled]="isUploading() || !selectedFile() || !token().trim()"
+          >
+            @if (isUploading()) {
+              <span class="spinner" aria-hidden="true"></span>
+              Uploading…
+            } @else {
+              Upload document <span aria-hidden="true">↗</span>
+            }
+          </button>
+        </form>
+      </section>
+      }
+    </div>
   </main>
 
   <footer class="footer">

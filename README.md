@@ -158,7 +158,11 @@ python scripts\test_synthesis_agent.py  # retriever + synthesis chained together
 ## Angular API playground
 
 The Angular client in [frontend/](./frontend/) exercises the FastAPI `GET /health`
-and authenticated `POST /ask` endpoints. Its development proxy forwards `/api/*`
+and authenticated `POST /ask` endpoints, and uploads tenant-scoped PDFs through
+`POST /documents/upload`. Successful upload confirms the GCS write; bucket events
+then queue the worker, so chunking may take longer. Uploads are limited to PDFs
+up to 50 MiB and are stored directly as `<tenant>/<filename>.pdf`; an existing
+filename is rejected rather than overwritten. Its development proxy forwards `/api/*`
 to `http://127.0.0.1:8001`, so the browser does not need CORS access to FastAPI.
 
 Start the API in one PowerShell terminal from the repository root:
@@ -191,7 +195,10 @@ exposed by this API.
 The production frontend image and `LoadBalancer` Service are defined in
 `infra/k8s/frontend.yaml`. Nginx forwards `/api/*` to the in-cluster
 `documind-api` Service. This is a public HTTP demo only: do not enter real
-access tokens or sensitive questions. For local access, run:
+access tokens, sensitive questions, or private documents. The API pod's
+Workload Identity requires `roles/storage.objectCreator` on the raw-docs bucket;
+that least-privilege grant is defined in the Terraform dev environment. For
+local access, run:
 
 ```powershell
 kubectl port-forward service/documind-frontend 8080:80 -n default

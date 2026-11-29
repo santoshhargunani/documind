@@ -18,6 +18,14 @@ export interface DevTokenResponse {
   tenant_id: string;
 }
 
+export interface DocumentUploadResponse {
+  status: string;
+  filename: string;
+  tenant_id: string;
+  gcs_uri: string;
+  size_bytes: number;
+}
+
 @Injectable({ providedIn: 'root' })
 export class ApiService {
   private readonly http = inject(HttpClient);
@@ -31,6 +39,17 @@ export class ApiService {
     return this.http.post<DevTokenResponse>(`${this.apiUrl}/dev/token`, {
       tenant_id: tenantId,
     });
+  }
+
+  uploadDocument(file: File, token: string): Observable<DocumentUploadResponse> {
+    return this.http.post<DocumentUploadResponse>(
+      `${this.apiUrl}/documents/upload`,
+      file,
+      {
+        params: { filename: file.name },
+        headers: new HttpHeaders({ Authorization: `Bearer ${token}` }),
+      },
+    );
   }
 
   ask(question: string, token: string): Observable<AskResponse> {
