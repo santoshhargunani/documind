@@ -43,8 +43,8 @@ spec:
 
       containers:
         - name: documind-api
-          image: us-central1-docker.pkg.dev/project-672c834c-460a-4d65-a9b/documind/documind-api:manual-20261122-1412
-          # The exact image we pushed to Artifact Registry in Step 8.2.
+          image: us-central1-docker.pkg.dev/project-672c834c-460a-4d65-a9b/documind/documind-api:70e8187ac0a361f47f0981b1c943af5d6edb1337
+          # Pin the deployed image to the source commit.
           # GKE pulls from here directly — no local image reuse, this
           # is a genuinely separate pull over the network, which is
           # also why pushing the image BEFORE deploying (already done)

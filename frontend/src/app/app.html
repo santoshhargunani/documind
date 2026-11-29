@@ -1,0 +1,165 @@
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" href="/" aria-label="DocuMind home">
+      <span class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></span>
+      <span>documind</span>
+    </a>
+    <div class="topbar-right">
+      <span class="environment-label">API playground</span>
+      <button
+        class="connection-status"
+        [class.online]="healthStatus() === 'online'"
+        [class.offline]="healthStatus() === 'offline'"
+        type="button"
+        (click)="checkHealth()"
+        [disabled]="healthStatus() === 'checking'"
+        aria-label="Check API connection"
+      >
+        <span class="status-dot"></span>
+        {{ healthStatus() === 'checking' ? 'Checking API' : healthStatus() === 'online' ? 'API connected' : 'API unavailable' }}
+      </button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <section class="intro">
+      <div class="eyebrow"><span class="eyebrow-line"></span> DOCUMIND DEVELOPER CONSOLE</div>
+      <h1>Ask your<br /><span>knowledge base.</span></h1>
+      <p class="intro-copy">
+        Send a question to the DocuMind FastAPI and inspect its grounded answer.
+        Your request is scoped to the tenant in your access token.
+      </p>
+      <div class="endpoint-list">
+        <div class="endpoint-row">
+          <span class="method get">GET</span>
+          <code>/health</code>
+          <span class="endpoint-description">Connection check</span>
+        </div>
+        <div class="endpoint-row">
+          <span class="method post">POST</span>
+          <code>/ask</code>
+          <span class="endpoint-description">Ask a question</span>
+        </div>
+      </div>
+      <a class="docs-link" href="/api/docs" target="_blank" rel="noreferrer">
+        Explore the API docs <span aria-hidden="true">↗</span>
+      </a>
+    </section>
+
+    <section class="console" aria-labelledby="request-title">
+      <div class="console-heading">
+        <div>
+          <div class="section-kicker">REQUEST</div>
+          <h2 id="request-title">Try a question</h2>
+        </div>
+        <span class="secure-label"><span aria-hidden="true">⌑</span> Bearer auth</span>
+      </div>
+
+      <form class="dev-token-form" (ngSubmit)="generateDevToken()">
+        <div class="dev-token-copy">
+          <strong>Local demo token</strong>
+          <span>For development only. Never enable this endpoint in a deployed API.</span>
+        </div>
+        <div class="dev-token-controls">
+          <label class="sr-only" for="tenant-id">Tenant ID</label>
+          <input
+            id="tenant-id"
+            type="text"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Tenant ID"
+            [ngModel]="tenantId()"
+            (ngModelChange)="tenantId.set($event)"
+            name="tenantId"
+            required
+          />
+          <button type="submit" [disabled]="isGeneratingToken() || !tenantId().trim()">
+            {{ isGeneratingToken() ? 'Creating…' : 'Generate token' }}
+          </button>
+        </div>
+        @if (tokenMessage()) {
+          <p class="token-feedback" [class.error]="tokenError()" [attr.role]="tokenError() ? 'alert' : 'status'">
+            {{ tokenMessage() }}
+          </p>
+        }
+      </form>
+
+      <form class="request-form" (ngSubmit)="submitQuestion()">
+        <label for="access-token">Access token</label>
+        <div class="input-wrap token-wrap">
+          <span class="input-icon" aria-hidden="true">⌑</span>
+          <input
+            id="access-token"
+            type="password"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="Paste a valid DocuMind JWT"
+            [ngModel]="token()"
+            (ngModelChange)="token.set($event)"
+            name="token"
+            required
+          />
+        </div>
+        <p class="field-hint">The token stays in this page's memory and is cleared when you leave.</p>
+
+        <label for="question">Your question</label>
+        <div class="input-wrap question-wrap">
+          <textarea
+            id="question"
+            rows="5"
+            maxlength="2000"
+            placeholder="What would you like to know?"
+            [ngModel]="question()"
+            (ngModelChange)="question.set($event)"
+            name="question"
+            required
+          ></textarea>
+          <span class="character-count">{{ question().length }} / 2000</span>
+        </div>
+
+        @if (errorMessage()) {
+          <div class="error-message" role="alert">
+            <span class="error-icon" aria-hidden="true">!</span>
+            <span>{{ errorMessage() }}</span>
+          </div>
+        }
+
+        <button class="submit-button" type="submit" [disabled]="isAsking() || !token().trim() || !question().trim()">
+          @if (isAsking()) {
+            <span class="spinner" aria-hidden="true"></span>
+            Thinking...
+          } @else {
+            Ask DocuMind <span aria-hidden="true">↗</span>
+          }
+        </button>
+      </form>
+
+      @if (answer(); as result) {
+        <article class="answer-card" aria-live="polite">
+          <div class="answer-heading">
+            <div>
+              <div class="section-kicker">RESPONSE</div>
+              <h3>DocuMind says</h3>
+            </div>
+            <span class="grounding-badge" [class.grounded]="result.is_grounded === true">
+              <span class="status-dot"></span>
+              {{ result.is_grounded === null ? 'Grounding not reported' : result.is_grounded ? 'Grounded' : 'Not grounded' }}
+            </span>
+          </div>
+          <p class="answer-text">{{ result.answer }}</p>
+        </article>
+      } @else if (!errorMessage() && !isAsking()) {
+        <div class="empty-state">
+          <span class="empty-icon" aria-hidden="true">✳</span>
+          <p>Your answer will appear here.</p>
+          <span>Ask about information in your ingested documents.</span>
+        </div>
+      }
+    </section>
+  </main>
+
+  <footer class="footer">
+    <span>DOCUMIND <span class="footer-divider">/</span> FASTAPI PLAYGROUND</span>
+    <span>Requests are sent to your configured API proxy.</span>
+  </footer>
+</div>

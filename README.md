@@ -155,6 +155,38 @@ python scripts\test_retriever_agent.py  # retriever agent in isolation
 python scripts\test_synthesis_agent.py  # retriever + synthesis chained together
 ```
 
+## Angular API playground
+
+The Angular client in [frontend/](./frontend/) exercises the FastAPI `GET /health`
+and authenticated `POST /ask` endpoints. Its development proxy forwards `/api/*`
+to `http://127.0.0.1:8001`, so the browser does not need CORS access to FastAPI.
+
+Start the API in one PowerShell terminal from the repository root:
+
+```powershell
+.venv\Scripts\Activate.ps1
+$env:DOCUMIND_JWT_SECRET = (gcloud secrets versions access latest --secret=documind-jwt-secret --project project-672c834c-460a-4d65-a9b).Trim()
+$env:DOCUMIND_ENABLE_DEV_TOKEN_ENDPOINT = "true"
+uvicorn documind.api:app --reload --host 127.0.0.1 --port 8001
+```
+
+The `/dev/token` helper is disabled unless this flag is set, and only accepts
+loopback requests. **Never enable it in a deployed API.**
+
+In another terminal, start the frontend:
+
+```powershell
+cd frontend
+npm ci
+npm start
+```
+
+Open the local URL printed by Angular, enter a tenant ID, and generate a one-hour
+playground token. The token is kept in page memory only. To proxy to a different
+FastAPI host, update the target in `frontend/proxy.conf.json`. The playground
+currently supports health checks and question answering; document upload is not
+exposed by this API.
+
 The event-driven worker embeds at most 10 chunks per minute and commits each
 10-chunk batch to the database. A document remains `processing` until every
 chunk is stored; retrieval only includes documents marked `ready`. If a worker

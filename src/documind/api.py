@@ -15,31 +15,35 @@ Run with:  uvicorn documind.api:app --reload
 
 # --- IMPORTS ---
 
+import os
+from ipaddress import ip_address
 from typing import Annotated
+
 import structlog
+
 # Structured logging, consistent with every other module in this
 # project. Unlike mcp_server.py, we do NOT need to redirect this to
 # stderr here — that fix was specifically required because MCP's
 # stdio transport uses stdout for its JSON-RPC protocol messages.
 # FastAPI/uvicorn communicates over HTTP, not stdio, so stdout is
 # safe for logging in this file.
+from fastapi import Depends, FastAPI, HTTPException, Request
 
-from fastapi import Depends, FastAPI, HTTPException
 # FastAPI: the web framework itself — the `app` object below is an
 # instance of this.
 # HTTPException: FastAPI's mechanism for returning a proper HTTP error
 # response (status code + JSON body) instead of letting an unhandled
 # Python exception turn into an opaque 500 with a raw stack trace
 # leaking to the client — see the try/except in ask_question() below.
-
 from pydantic import BaseModel
+
 # Used to define this API's request and response "contracts" —
 # AskRequest and AskResponse below. FastAPI uses these directly to
 # validate incoming requests, generate OpenAPI/Swagger documentation
 # automatically, and serialize responses — all without us writing any
 # manual validation code.
-
 from starlette.concurrency import run_in_threadpool
+
 # The mechanism that solves the async/sync problem discussed in chat:
 # run_in_threadpool takes a SYNCHRONOUS function and its arguments,
 # runs it in a background thread (from a thread pool FastAPI/Starlette
@@ -47,9 +51,14 @@ from starlette.concurrency import run_in_threadpool
 # call doesn't block the async event loop while it runs. FastAPI is
 # built on Starlette, which is why this utility lives in the starlette
 # package even though we're using it from a FastAPI app.
-
 from documind.agents.graph import build_graph
-from documind.auth import TenantContext, get_tenant_context
+from documind.auth import (
+    AuthError,
+    TenantContext,
+    create_token,
+    get_tenant_context,
+    is_valid_tenant_id,
+)
 
 # The compiled LangGraph StateGraph from Step 5.6 — the exact same
 # object mcp_server.py uses. One graph, two thin interfaces.
@@ -83,6 +92,21 @@ class AskResponse(BaseModel):
     # for example, show a subtle "unverified" badge on answers the
     # critic wasn't fully confident about, rather than presenting
     # every answer with identical, undifferentiated confidence.
+
+
+class DevTokenRequest(BaseModel):
+    """Request body for the local-only token helper."""
+
+    tenant_id: str
+
+
+class DevTokenResponse(BaseModel):
+    """A short-lived token issued for the local API playground."""
+
+    access_token: str
+    token_type: str = "bearer"
+    expires_in: int
+    tenant_id: str
 
 
 # --- FASTAPI APP INSTANCE ---
@@ -126,6 +150,49 @@ def health_check() -> dict:
     # this cheap; FastAPI runs plain sync endpoints like this directly
     # without blocking the event loop in any meaningful way, since it
     # returns near-instantly.
+
+
+@app.post(
+    "/dev/token",
+    response_model=DevTokenResponse,
+    description="Local-only token helper. Disabled unless explicitly enabled for development.",
+)
+def create_dev_token(token_request: DevTokenRequest, request: Request) -> DevTokenResponse:
+    """Mint a short-lived playground token only for loopback development requests."""
+    enabled = os.getenv("DOCUMIND_ENABLE_DEV_TOKEN_ENDPOINT", "").lower() == "true"
+    client = request.client
+    if not enabled or client is None:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    try:
+        is_loopback = ip_address(client.host).is_loopback
+    except ValueError:
+        is_loopback = False
+    if not is_loopback:
+        raise HTTPException(status_code=404, detail="Not found")
+
+    if not is_valid_tenant_id(token_request.tenant_id):
+        raise HTTPException(status_code=422, detail="Invalid tenant_id")
+
+    ttl_seconds = 3600
+    try:
+        access_token = create_token(
+            user_id="local-playground-user",
+            tenant_id=token_request.tenant_id,
+            ttl_seconds=ttl_seconds,
+        )
+    except AuthError as exc:
+        logger.error("dev_token_signing_unavailable", error=str(exc))
+        raise HTTPException(
+            status_code=503,
+            detail="Local token signing is unavailable",
+        ) from exc
+
+    return DevTokenResponse(
+        access_token=access_token,
+        expires_in=ttl_seconds,
+        tenant_id=token_request.tenant_id,
+    )
 
 
 # --- MAIN ENDPOINT ---
